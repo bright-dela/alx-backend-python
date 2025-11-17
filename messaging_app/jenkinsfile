@@ -1,0 +1,81 @@
+pipeline {
+    agent any
+
+    environment {
+        GITHUB_CREDENTIALS = credentials('github-creds')
+        DOCKER_CREDENTIALS = credentials('docker-hub-creds')
+        IMAGE_NAME = "your-dockerhub-username/messaging-app:latest"
+    }
+
+    stages {
+        stage('Checkout Code') {
+            steps {
+                echo 'Cloning repository from GitHub...'
+                git branch: 'main',
+                    credentialsId: "${GITHUB_CREDENTIALS}",
+                    url: 'https://github.com/<your-username>/alx-backend-python.git'
+            }
+        }
+
+        stage('Setup Python Environment') {
+            steps {
+                echo 'Setting up Python virtual environment...'
+                sh '''
+                    python3 -m venv venv
+                    . venv/bin/activate
+                    pip3 install --upgrade pip
+                    pip3 install -r messaging_app/requirements.txt
+                '''
+            }
+        }
+
+        stage('Run Tests') {
+            steps {
+                echo 'Running tests using pytest...'
+                sh '''
+                    . venv/bin/activate
+                    pytest messaging_app/tests/ --junitxml=report.xml --maxfail=1 --disable-warnings
+                '''
+            }
+        }
+
+        stage('Publish Test Report') {
+            steps {
+                echo 'Publishing test results...'
+                junit 'report.xml'
+            }
+        }
+
+        stage('Build Docker Image') {
+            steps {
+                echo 'Building Docker image...'
+                sh '''
+                    docker build -t $IMAGE_NAME .
+                '''
+            }
+        }
+
+        stage('Push Docker Image') {
+            steps {
+                echo 'Pushing Docker image to Docker Hub...'
+                withCredentials([usernamePassword(credentialsId: 'docker-hub-creds', usernameVariable: 'USERNAME', passwordVariable: 'PASSWORD')]) {
+                    sh '''
+                        echo $PASSWORD | docker login -u $USERNAME --password-stdin
+                        docker push $IMAGE_NAME
+                    '''
+                }
+            }
+        }
+    }
+
+    post {
+        success {
+            echo ' Pipeline completed successfully!'
+        }
+        failure {
+            echo ' Pipeline failed. Please check the logs and test reports.'
+        }
+    }
+}
+
+pip3 install
